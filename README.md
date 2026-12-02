@@ -48,6 +48,8 @@ npm install
    - Execute `supabase/migrations/001_initial_schema.sql`
    - Execute `supabase/migrations/002_rls_policies.sql`
    - Execute `supabase/migrations/003_grant_permissions.sql`
+   - Execute `supabase/migrations/004_add_priority_column.sql`
+
 
 
 ### 3. Configure Environment Variables
