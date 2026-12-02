@@ -17,7 +17,11 @@ class LLMClient {
       if (!llmConfig.baseUrl) {
         throw new Error('Ollama base URL is required');
       }
-      this.adapter = new OllamaAdapter(llmConfig.baseUrl, llmConfig.model);
+      this.adapter = new OllamaAdapter(
+        llmConfig.baseUrl,
+        llmConfig.model,
+        llmConfig.timeoutMs
+      );
     }
   }
 

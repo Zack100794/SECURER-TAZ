@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, use, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -26,12 +26,9 @@ export default function Step2Page({ params }: { params: Promise<{ id: string }> 
   const [requirements, setRequirements] = useState<Requirement[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const loadedAssessmentId = useRef<string | null>(null);
 
-  useEffect(() => {
-    loadOrGenerateRequirements();
-  }, []);
-
-  const loadOrGenerateRequirements = async () => {
+  const loadOrGenerateRequirements = useCallback(async () => {
     setLoading(true);
     setError(null);
 
@@ -58,12 +55,18 @@ export default function Step2Page({ params }: { params: Promise<{ id: string }> 
       } else {
         setRequirements(postData.requirements || []);
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred');
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    if (loadedAssessmentId.current === id) return;
+    loadedAssessmentId.current = id;
+    loadOrGenerateRequirements();
+  }, [id, loadOrGenerateRequirements]);
 
   const toggleRequirement = (id: string) => {
     setSelectedIds((prev) => {
@@ -98,8 +101,8 @@ export default function Step2Page({ params }: { params: Promise<{ id: string }> 
       }
 
       router.push(`/assessments/${id}/step3`);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred');
     } finally {
       setSubmitting(false);
     }

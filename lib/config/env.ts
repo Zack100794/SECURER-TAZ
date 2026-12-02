@@ -12,6 +12,7 @@ const envSchema = z.object({
   // Ollama
   OLLAMA_BASE_URL: z.string().url().optional(),
   OLLAMA_MODEL: z.string().optional(),
+  OLLAMA_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
   
   // LLM Provider
   LLM_PROVIDER: z.enum(['ollama', 'openai', '']).optional(),
@@ -31,6 +32,7 @@ function validateEnv(): Env {
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
       OLLAMA_BASE_URL: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',
       OLLAMA_MODEL: process.env.OLLAMA_MODEL || 'llama3.1',
+      OLLAMA_TIMEOUT_MS: process.env.OLLAMA_TIMEOUT_MS || undefined,
       LLM_PROVIDER: process.env.LLM_PROVIDER || '',
       NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
     });

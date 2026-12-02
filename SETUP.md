@@ -176,6 +176,7 @@ curl http://localhost:11434/api/generate -d '{
 1. Verify Ollama is running: `ollama serve`
 2. Check model is downloaded: `ollama list`
 3. Verify port 11434 is not blocked
+4. For slow generations, use a smaller model or increase `OLLAMA_TIMEOUT_MS` in `.env.local` (default: 600000 milliseconds), then restart the app. Ollama output is streamed to avoid Node.js's default five-minute response-header timeout.
 
 ### Issue: Supabase RLS policy errors
 

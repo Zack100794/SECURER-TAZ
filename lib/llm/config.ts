@@ -7,6 +7,7 @@ export interface LLMConfig {
   model: string;
   baseUrl?: string;
   apiKey?: string;
+  timeoutMs?: number;
 }
 
 /**
@@ -27,6 +28,7 @@ export function detectLLMProvider(): LLMConfig {
     provider: 'ollama',
     model: env.OLLAMA_MODEL || 'llama3.1',
     baseUrl: env.OLLAMA_BASE_URL || 'http://localhost:11434',
+    timeoutMs: env.OLLAMA_TIMEOUT_MS || 600_000,
   };
 }
 

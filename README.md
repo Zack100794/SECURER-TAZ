@@ -107,14 +107,14 @@ ollama pull llama3.1
 ollama pull llama3.2:1b 
 ollama pull llama3.2
 ```
-Note: ollama pull llama3.2:1b recommended for Linux users as CPU utilization and Ollama response time is ideal for this model. The ollama response time can be increased via securer-taz llm/adapters/ollama.ts. For now its 5 minutes and running perefectly for llama 3.1, llama 3.2 and llama3.2:1b via Windows ollama desktop as recommended settings in first place.
+`llama3.2:1b` is a good option for machines with limited CPU/GPU resources; larger models may take considerably longer. Ollama responses are streamed so slow model startup and generation do not hit Node.js's default five-minute response-header timeout. The request timeout defaults to 10 minutes and can be changed with `OLLAMA_TIMEOUT_MS` in `.env.local`.
 
 # Start Ollama server (usually auto-starts)
 
 ```bash
 ollama serve
 ```
-Note: Its better to check ollama status via OLLAMA_BASE_URL=http://localhost:11434 to make sure ollama is running (desktop version of ollama is recommended). In case of ollama adaptor error or timeout change the ollama model and restart npm run dev.
+Check that Ollama is running at `OLLAMA_BASE_URL` (normally `http://localhost:11434`) and that the configured model is available. If generation exceeds the configured timeout, try a smaller model or increase `OLLAMA_TIMEOUT_MS`, then restart the Next.js development server.
 
 For Llama 3.1 and Llama 3.2 set OLLAMA_MODEL=llama3.2:latest in .env.local but for llama3.2:1b set OLLAMA_MODEL=llama3.2:1b in .env.local. Keep LLM_PROVIDER=ollama for all above mentioned three models. Restart the Next.js development server after changing environment variables as per your requirements.
 
