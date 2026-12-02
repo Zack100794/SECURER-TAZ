@@ -3,6 +3,39 @@ import { NextRequest, NextResponse } from 'next/server';
 import { llm } from '@/lib/llm/client';
 import { SYSTEM_PROMPT, createStep2Prompt, Step2ResponseSchema } from '@/lib/llm/prompts/step2';
 
+interface Step2Requirement {
+  id: string;
+  requirement_id: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  is_selected: boolean;
+}
+
+interface Step2RequirementRow {
+  id: string;
+  standard_clause: string | null;
+  requirement_text: string;
+  category: string;
+  priority: string | null;
+  is_selected: boolean;
+}
+
+const generationsInProgress = new Map<string, Promise<Step2Requirement[]>>();
+
+function transformRequirements(rows: Step2RequirementRow[] | null): Step2Requirement[] {
+  return rows?.map((row) => ({
+    id: row.id,
+    requirement_id: row.standard_clause || '',
+    title: row.requirement_text.substring(0, 100),
+    description: row.requirement_text,
+    category: row.category,
+    priority: row.priority || 'medium',
+    is_selected: row.is_selected,
+  })) || [];
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ assessmentId: string }> }
@@ -20,6 +53,23 @@ export async function POST(
 
     const { assessmentId } = await params;
 
+    const { data: existingRequirements, error: existingError } = await supabase
+      .from('step2_requirements')
+      .select('*')
+      .eq('assessment_id', assessmentId)
+      .order('category', { ascending: true });
+
+    if (existingError) {
+      return NextResponse.json({ error: existingError.message }, { status: 500 });
+    }
+
+    if (existingRequirements?.length) {
+      return NextResponse.json({
+        requirements: transformRequirements(existingRequirements),
+        totalCount: existingRequirements.length,
+      });
+    }
+
     // Get selected regulation from Step 1
     const { data: step1Data, error: step1Error } = await supabase
       .from('step1_regulation_analysis')
@@ -34,84 +84,82 @@ export async function POST(
       );
     }
 
-    // Get questionnaire responses for context
-    const { data: responses } = await supabase
-      .from('questionnaire_responses')
-      .select('*, questions:question_id(*)')
-      .eq('assessment_id', assessmentId);
+    const generationKey = `${user.id}:${assessmentId}`;
+    let generation = generationsInProgress.get(generationKey);
 
-    const userContext = responses
-      ?.map((r: any) => `${r.questions?.question_text}: ${r.response_value}`)
-      .join('\n') || '';
+    if (!generation) {
+      generation = (async () => {
+        const { data: responses, error: responsesError } = await supabase
+          .from('questionnaire_responses')
+          .select('*, questions:question_id(*)')
+          .eq('assessment_id', assessmentId);
 
-    // Generate requirements using LLM
-    const prompt = createStep2Prompt(step1Data.selected_regulation, userContext);
-    const llmResponse = await llm.generateStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: prompt },
-      ],
-      Step2ResponseSchema,
-      { temperature: 0.7, maxTokens: 3000 }
-    );
+        if (responsesError) {
+          throw new Error(responsesError.message);
+        }
 
-    if (!llmResponse.parsed) {
-      return NextResponse.json(
-        { error: 'Failed to generate requirements' },
-        { status: 500 }
-      );
+        const userContext = responses
+          ?.map((r) => `${r.questions?.question_text}: ${r.response_value}`)
+          .join('\n') || '';
+
+        const prompt = createStep2Prompt(step1Data.selected_regulation, userContext);
+        const llmResponse = await llm.generateStructured(
+          [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: prompt },
+          ],
+          Step2ResponseSchema,
+          { temperature: 0.7, maxTokens: 3000 }
+        );
+
+        if (!llmResponse.parsed) {
+          throw new Error('Failed to generate requirements');
+        }
+
+        const requirementsToInsert = llmResponse.parsed.requirements.map((req) => ({
+          assessment_id: assessmentId,
+          requirement_text: req.text,
+          category: req.category,
+          standard_clause: req.standardClause || null,
+          priority: req.priority || 'medium',
+          is_selected: false,
+        }));
+
+        const { error: insertError } = await supabase
+          .from('step2_requirements')
+          .insert(requirementsToInsert);
+
+        if (insertError) {
+          throw new Error(insertError.message);
+        }
+
+        const { data: savedRequirements, error: savedError } = await supabase
+          .from('step2_requirements')
+          .select('*')
+          .eq('assessment_id', assessmentId)
+          .order('category', { ascending: true });
+
+        if (savedError) {
+          throw new Error(savedError.message);
+        }
+
+        return transformRequirements(savedRequirements);
+      })();
+      generationsInProgress.set(generationKey, generation);
     }
 
-    // Delete existing requirements
-    await supabase
-      .from('step2_requirements')
-      .delete()
-      .eq('assessment_id', assessmentId);
-
-    // Save requirements to database
-    const requirementsToInsert = llmResponse.parsed.requirements.map((req: any) => ({
-      assessment_id: assessmentId,
-      requirement_text: req.text,
-      category: req.category,
-      standard_clause: req.standardClause || null,
-      priority: req.priority || 'medium',
-      is_selected: false,
-    }));
-
-    const { error: insertError } = await supabase
-      .from('step2_requirements')
-      .insert(requirementsToInsert);
-
-    if (insertError) {
-      return NextResponse.json({ error: insertError.message }, { status: 500 });
+    try {
+      const requirements = await generation;
+      return NextResponse.json({ requirements, totalCount: requirements.length });
+    } finally {
+      if (generationsInProgress.get(generationKey) === generation) {
+        generationsInProgress.delete(generationKey);
+      }
     }
-
-    // Fetch the saved requirements with IDs
-    const { data: savedRequirements } = await supabase
-      .from('step2_requirements')
-      .select('*')
-      .eq('assessment_id', assessmentId)
-      .order('category', { ascending: true });
-
-    // Transform to frontend format
-    const transformedRequirements = savedRequirements?.map((req: any) => ({
-      id: req.id,
-      requirement_id: req.standard_clause || '',
-      title: req.requirement_text.substring(0, 100), // First 100 chars as title
-      description: req.requirement_text,
-      category: req.category,
-      priority: req.priority || 'medium',
-      is_selected: req.is_selected,
-    })) || [];
-
-    return NextResponse.json({
-      requirements: transformedRequirements,
-      totalCount: transformedRequirements.length,
-    });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Step 2 API error:', error);
     return NextResponse.json(
-      { error: error.message || 'Internal server error' },
+      { error: error instanceof Error ? error.message : 'Internal server error' },
       { status: 500 }
     );
   }
@@ -144,22 +192,11 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Transform to frontend format
-    const transformedRequirements = data?.map((req: any) => ({
-      id: req.id,
-      requirement_id: req.standard_clause || '',
-      title: req.requirement_text.substring(0, 100), // First 100 chars as title
-      description: req.requirement_text,
-      category: req.category,
-      priority: req.priority || 'medium',
-      is_selected: req.is_selected,
-    })) || [];
-
-    return NextResponse.json({ requirements: transformedRequirements });
-  } catch (error: any) {
+    return NextResponse.json({ requirements: transformRequirements(data) });
+  } catch (error: unknown) {
     console.error('Step 2 GET API error:', error);
     return NextResponse.json(
-      { error: error.message || 'Internal server error' },
+      { error: error instanceof Error ? error.message : 'Internal server error' },
       { status: 500 }
     );
   }

@@ -33,28 +33,21 @@ export default function Step2Page({ params }: { params: Promise<{ id: string }> 
     setError(null);
 
     try {
-      const getResponse = await fetch(`/api/assessments/${id}/step2`);
-      const getData = await getResponse.json();
+      const response = await fetch(`/api/assessments/${id}/step2`, {
+        method: 'POST',
+      });
+      const data = await response.json();
 
-      if (getData.requirements && getData.requirements.length > 0) {
-        setRequirements(getData.requirements);
-        const selected = new Set<string>(
-          getData.requirements.filter((r: Requirement) => r.is_selected).map((r: Requirement) => r.id)
-        );
-        setSelectedIds(selected);
+      if (!response.ok || data.error) {
+        setError(data.error || 'Failed to load requirements');
         return;
       }
 
-      const postResponse = await fetch(`/api/assessments/${id}/step2`, {
-        method: 'POST',
-      });
-      const postData = await postResponse.json();
-
-      if (postData.error) {
-        setError(postData.error);
-      } else {
-        setRequirements(postData.requirements || []);
-      }
+      const loadedRequirements: Requirement[] = data.requirements || [];
+      setRequirements(loadedRequirements);
+      setSelectedIds(new Set(
+        loadedRequirements.filter((requirement) => requirement.is_selected).map((requirement) => requirement.id)
+      ));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'An unexpected error occurred');
     } finally {
