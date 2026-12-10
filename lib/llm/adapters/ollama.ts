@@ -1,6 +1,8 @@
 import { LLMAdapter, LLMMessage, LLMResponse, GenerateOptions } from '../types';
 import { z } from 'zod';
 
+const OLLAMA_NUM_CTX = 16_384;
+
 export class OllamaAdapter implements LLMAdapter {
   private baseUrl: string;
   private model: string;
@@ -31,6 +33,7 @@ export class OllamaAdapter implements LLMAdapter {
           options: {
             temperature: options?.temperature ?? 0.7,
             num_predict: options?.maxTokens ?? 2000,
+            num_ctx: OLLAMA_NUM_CTX,
           },
         }),
       });
@@ -50,6 +53,7 @@ export class OllamaAdapter implements LLMAdapter {
       let content = '';
       let promptTokens = 0;
       let completionTokens = 0;
+      let doneReason: string | undefined;
 
       const processLine = (line: string) => {
         if (!line.trim()) return;
@@ -62,6 +66,7 @@ export class OllamaAdapter implements LLMAdapter {
         content += chunk.message?.content || '';
         promptTokens = chunk.prompt_eval_count ?? promptTokens;
         completionTokens = chunk.eval_count ?? completionTokens;
+        if (chunk.done) doneReason = chunk.done_reason;
       };
 
       try {
@@ -89,6 +94,12 @@ export class OllamaAdapter implements LLMAdapter {
 
       let parsed = undefined;
       if (options?.schema) {
+         if (doneReason === 'length') {
+          throw new Error(
+            `output was truncated after ${completionTokens} tokens (limit: ${options.maxTokens ?? 2000}) ` +
+              `before the JSON was complete. Increase maxTokens or ask the model for a shorter response.`
+          );
+        }
         if (!content) {
           throw new Error('Ollama returned an empty structured response');
         }
