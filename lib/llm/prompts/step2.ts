@@ -53,7 +53,7 @@ Return your response as a JSON object:
   "totalCount": 25
 }
 
-Aim for 20-30 comprehensive requirements covering all critical security aspects.`;
+Return between 15 and 25 requirements covering all critical security aspects. Keep each "text" to one concise sentence and do not repeat or rephrase the same requirement.`;
 }
 
 export { Step2ResponseSchema };
