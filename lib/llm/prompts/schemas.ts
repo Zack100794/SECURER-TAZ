@@ -26,7 +26,8 @@ export const RequirementSchema = z.object({
 });
 
 export const Step2ResponseSchema = z.object({
-  requirements: z.array(RequirementSchema),
+  // maxItems is enforced by Ollama's JSON grammar; without it small models never close the array.
+  requirements: z.array(RequirementSchema).min(1).max(20),
   totalCount: z.number(),
 });
 
