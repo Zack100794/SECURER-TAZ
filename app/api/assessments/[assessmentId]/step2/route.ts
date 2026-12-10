@@ -109,7 +109,7 @@ export async function POST(
             { role: 'user', content: prompt },
           ],
           Step2ResponseSchema,
-          { temperature: 0.7, maxTokens: 3000 }
+          { temperature: 0.7, maxTokens: 8000 }
         );
 
         if (!llmResponse.parsed) {
