@@ -1,6 +1,9 @@
 import { LLMAdapter, LLMMessage, LLMResponse, GenerateOptions } from '../types';
 import { z } from 'zod';
 
+// Context window (prompt + output tokens). Ollama's default is small (2k-4k
+// depending on version), which can silently truncate long structured replies.
+// Kept constant so Ollama doesn't reload the model between calls.
 const OLLAMA_NUM_CTX = 16_384;
 
 export class OllamaAdapter implements LLMAdapter {
@@ -94,7 +97,7 @@ export class OllamaAdapter implements LLMAdapter {
 
       let parsed = undefined;
       if (options?.schema) {
-         if (doneReason === 'length') {
+        if (doneReason === 'length') {
           throw new Error(
             `output was truncated after ${completionTokens} tokens (limit: ${options.maxTokens ?? 2000}) ` +
               `before the JSON was complete. Increase maxTokens or ask the model for a shorter response.`

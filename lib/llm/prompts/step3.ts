@@ -1,4 +1,4 @@
-import { Step3ResponseSchema } from './schemas';
+import { Step3ResponseSchema, step3ResponseSchemaFor } from './schemas';
 
 export const SYSTEM_PROMPT = `You are an expert test architect specializing in cybersecurity testing. Your role is to create formal test specifications from security requirements.
 
@@ -35,7 +35,6 @@ Return your response as a JSON object:
   "testSpecifications": [
     {
       "testId": "TST-AUTH-001",
-      "requirementText": "Original requirement",
       "testDescription": "Verify that system enforces MFA",
       "expectedOutcome": "System rejects login without second factor",
       "testMethod": "Automated functional testing"
@@ -43,7 +42,7 @@ Return your response as a JSON object:
   ]
 }
 
-Create one test specification per requirement.`;
+Create exactly one test specification per requirement (${requirements.length} in total), in the same order as the requirements above. Keep each field to one or two concise sentences.`;
 }
 
-export { Step3ResponseSchema };
+export { Step3ResponseSchema, step3ResponseSchemaFor };

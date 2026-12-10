@@ -79,6 +79,8 @@ Return your response as a JSON object:
   "compliancePercentage": 72
 }
 
+Base vulnerabilities on the FAILED tests (and on errors or outputs that show a weakness); a PASSED test means its requirement is met. Report at most 8 vulnerabilities and at most 8 recommendations, and do not invent CVE IDs: omit "cveId" unless a real, known CVE applies.
+
 Be thorough, specific, and actionable in your analysis.`;
 }
 
