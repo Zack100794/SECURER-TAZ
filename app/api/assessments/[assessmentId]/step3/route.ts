@@ -1,7 +1,10 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { llm } from '@/lib/llm/client';
-import { SYSTEM_PROMPT, createStep3Prompt, Step3ResponseSchema } from '@/lib/llm/prompts/step3';
+import { SYSTEM_PROMPT, createStep3Prompt, step3ResponseSchemaFor } from '@/lib/llm/prompts/step3';
+import type { TestSpecification } from '@/lib/llm/prompts/schemas';
+
+const STEP3_BATCH_SIZE = 5;
 
 export async function POST(
   request: NextRequest,
@@ -41,22 +44,32 @@ export async function POST(
       category: req.category,
     }));
 
-    // Generate test specifications using LLM
-    const prompt = createStep3Prompt(formattedRequirements);
-    const llmResponse = await llm.generateStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: prompt },
-      ],
-      Step3ResponseSchema,
-      { temperature: 0.7, maxTokens: 3000 }
-    );
-
-    if (!llmResponse.parsed) {
-      return NextResponse.json(
-        { error: 'Failed to generate test specifications' },
-        { status: 500 }
+    // Generate test specifications in small batches. On a CPU-only local model a
+    // single call for ~20 requirements takes over 5 minutes, which exceeds Node
+    // fetch's built-in 300s timeout. Batches also keep traceability exact: the
+    // i-th spec of a batch belongs to the i-th requirement of that batch.
+    const generatedSpecs: Array<{ requirementId: string; spec: TestSpecification }> = [];
+    for (let start = 0; start < formattedRequirements.length; start += STEP3_BATCH_SIZE) {
+      const batch = formattedRequirements.slice(start, start + STEP3_BATCH_SIZE);
+      const llmResponse = await llm.generateStructured(
+        [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: createStep3Prompt(batch) },
+        ],
+        step3ResponseSchemaFor(batch.length),
+        { temperature: 0.7, maxTokens: 400 * batch.length + 300 }
       );
+
+      if (!llmResponse.parsed) {
+        return NextResponse.json(
+          { error: 'Failed to generate test specifications' },
+          { status: 500 }
+        );
+      }
+
+      llmResponse.parsed.testSpecifications.forEach((spec, i) => {
+        generatedSpecs.push({ requirementId: batch[i].id, spec });
+      });
     }
 
     // Delete existing test specifications
@@ -66,9 +79,9 @@ export async function POST(
       .eq('assessment_id', assessmentId);
 
     // Save test specifications to database
-    const testSpecsToInsert = llmResponse.parsed.testSpecifications.map((spec, index) => ({
+    const testSpecsToInsert = generatedSpecs.map(({ requirementId, spec }) => ({
       assessment_id: assessmentId,
-      requirement_id: requirements[index]?.id || requirements[0].id,
+      requirement_id: requirementId,
       test_id: spec.testId,
       test_description: spec.testDescription,
       expected_outcome: spec.expectedOutcome,

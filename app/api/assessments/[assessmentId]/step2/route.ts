@@ -109,14 +109,23 @@ export async function POST(
             { role: 'user', content: prompt },
           ],
           Step2ResponseSchema,
-          { temperature: 0.7, maxTokens: 8000 }
+          { temperature: 0.7, maxTokens: 4000 }
         );
 
         if (!llmResponse.parsed) {
           throw new Error('Failed to generate requirements');
         }
 
-        const requirementsToInsert = llmResponse.parsed.requirements.map((req) => ({
+        // Small local models often repeat items verbatim; keep the first occurrence.
+        const seen = new Set<string>();
+        const uniqueRequirements = llmResponse.parsed.requirements.filter((req) => {
+          const key = req.text.trim().toLowerCase().replace(/\s+/g, ' ');
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+
+        const requirementsToInsert = uniqueRequirements.map((req) => ({
           assessment_id: assessmentId,
           requirement_text: req.text,
           category: req.category,

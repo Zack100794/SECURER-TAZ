@@ -228,7 +228,7 @@ export default function Step4Page({ params }: { params: Promise<{ id: string }> 
                   <div className="space-y-4">
                     <div>
                       <h3 className="font-semibold mb-2">Description</h3>
-                      <p className="text-gray-700">{testCase.description}</p>
+                      <p className="text-gray-700 whitespace-pre-line">{testCase.description}</p>
                     </div>
 
                     {testCase.dependencies.length > 0 && (
