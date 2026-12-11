@@ -26,7 +26,8 @@ export const RequirementSchema = z.object({
 });
 
 export const Step2ResponseSchema = z.object({
-  requirements: z.array(RequirementSchema),
+  // maxItems is enforced by Ollama's JSON grammar; without it small models never close the array.
+  requirements: z.array(RequirementSchema).min(1).max(20),
   totalCount: z.number(),
 });
 
@@ -36,7 +37,6 @@ export type Step2Response = z.infer<typeof Step2ResponseSchema>;
 // Step 3: Test Specification Schemas
 export const TestSpecificationSchema = z.object({
   testId: z.string(),
-  requirementText: z.string(),
   testDescription: z.string(),
   expectedOutcome: z.string(),
   testMethod: z.string(),
@@ -45,6 +45,14 @@ export const TestSpecificationSchema = z.object({
 export const Step3ResponseSchema = z.object({
   testSpecifications: z.array(TestSpecificationSchema),
 });
+
+// Exactly one spec per requirement. The fixed length is enforced by Ollama's
+// JSON grammar, so small models can't run on past the end of the list.
+export function step3ResponseSchemaFor(count: number) {
+  return z.object({
+    testSpecifications: z.array(TestSpecificationSchema).length(count),
+  });
+}
 
 export type TestSpecification = z.infer<typeof TestSpecificationSchema>;
 export type Step3Response = z.infer<typeof Step3ResponseSchema>;
@@ -88,8 +96,9 @@ export const RecommendationSchema = z.object({
 export const Step5ResponseSchema = z.object({
   overallStatus: z.enum(['compliant', 'non_compliant', 'partial']),
   riskScore: z.number().min(0).max(100),
-  vulnerabilities: z.array(VulnerabilitySchema),
-  recommendations: z.array(RecommendationSchema),
+  // Bounded so Ollama's JSON grammar stops small models from looping
+  vulnerabilities: z.array(VulnerabilitySchema).max(8),
+  recommendations: z.array(RecommendationSchema).max(8),
   summary: z.string(),
   compliancePercentage: z.number().min(0).max(100),
 });

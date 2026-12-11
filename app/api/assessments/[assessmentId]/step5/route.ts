@@ -3,6 +3,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { llm } from '@/lib/llm/client';
 import { SYSTEM_PROMPT, createStep5Prompt, Step5ResponseSchema } from '@/lib/llm/prompts/step5';
 
+interface SubmittedResult {
+  test_case_id: string;
+  status: 'passed' | 'failed';
+  execution_time_ms?: number;
+  error_message?: string;
+  output?: string;
+}
+
+type ReportRow = { report_markdown: string | null; created_at: string; updated_at?: string | null };
+
+function toFrontendReport(row: ReportRow) {
+  return {
+    markdown_report: row.report_markdown || '',
+    created_at: row.updated_at || row.created_at,
+  };
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ assessmentId: string }> }
@@ -20,14 +37,46 @@ export async function POST(
 
     const { assessmentId } = await params;
     const body = await request.json();
-    const { testResults } = body; // Test results as string
+    const submitted: SubmittedResult[] = Array.isArray(body.test_results)
+      ? body.test_results.filter((r: SubmittedResult) => r && r.test_case_id)
+      : [];
 
-    if (!testResults) {
+    if (submitted.length === 0) {
       return NextResponse.json(
-        { error: 'Test results required' },
+        { error: 'Test results required: add at least one result for a Step 4 test case' },
         { status: 400 }
       );
     }
+
+    // Link each result to its Step 4 test case, Step 3 spec and Step 2 requirement,
+    // so the analysis knows what each test was supposed to verify.
+    const { data: testCases } = await supabase
+      .from('step4_test_cases')
+      .select(
+        'id, test_case_name, step3_test_specifications:test_spec_id(test_description, expected_outcome, step2_requirements:requirement_id(requirement_text))'
+      )
+      .eq('assessment_id', assessmentId);
+    const testCaseById = new Map((testCases as any[] | null)?.map((tc) => [tc.id, tc]) ?? []);
+
+    const testResults = submitted
+      .map((r) => {
+        const tc = testCaseById.get(r.test_case_id);
+        const spec = tc?.step3_test_specifications;
+        return [
+          `Test ${tc?.test_case_name ?? r.test_case_id}: ${r.status.toUpperCase()}`,
+          spec?.step2_requirements?.requirement_text && `  Requirement: ${spec.step2_requirements.requirement_text}`,
+          spec?.test_description && `  Verifies: ${spec.test_description}`,
+          spec?.expected_outcome && `  Expected: ${spec.expected_outcome}`,
+          r.error_message && `  Error: ${r.error_message}`,
+          r.output && `  Output: ${r.output.substring(0, 500)}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+      })
+      .join('\n\n');
+
+    const passedCount = submitted.filter((r) => r.status === 'passed').length;
+    const failedCount = submitted.length - passedCount;
 
     // Get selected requirements from Step 2
     const { data: requirements, error: reqError } = await supabase
@@ -63,7 +112,8 @@ export async function POST(
         { role: 'user', content: prompt },
       ],
       Step5ResponseSchema,
-      { temperature: 0.7, maxTokens: 4000 }
+      // ~2500 tokens stays well under Node fetch's 300s limit on a CPU-only model
+      { temperature: 0.7, maxTokens: 2500 }
     );
 
     if (!llmResponse.parsed) {
@@ -73,23 +123,35 @@ export async function POST(
       );
     }
 
+    // Facts we can compute should not be left to the model
+    const analysis = { ...llmResponse.parsed };
+    analysis.compliancePercentage = Math.round((passedCount / submitted.length) * 100);
+    if (failedCount === 0) {
+      analysis.overallStatus = 'compliant';
+    } else if (analysis.overallStatus === 'compliant') {
+      analysis.overallStatus = 'partial';
+    }
+
     // Generate markdown report
-    const markdownReport = generateMarkdownReport(
-      llmResponse.parsed,
-      regulationName
-    );
+    const markdownReport = generateMarkdownReport(analysis, regulationName, passedCount, failedCount);
 
     // Save to database
-    const { error: saveError } = await supabase
+    const { data: savedReport, error: saveError } = await supabase
       .from('step5_final_report')
-      .upsert({
-        assessment_id: assessmentId,
-        overall_status: llmResponse.parsed.overallStatus,
-        vulnerabilities: llmResponse.parsed.vulnerabilities,
-        recommendations: llmResponse.parsed.recommendations,
-        risk_score: llmResponse.parsed.riskScore,
-        report_markdown: markdownReport,
-      });
+      .upsert(
+        {
+          assessment_id: assessmentId,
+          overall_status: analysis.overallStatus,
+          vulnerabilities: analysis.vulnerabilities,
+          recommendations: analysis.recommendations,
+          risk_score: analysis.riskScore,
+          report_markdown: markdownReport,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'assessment_id' }
+      )
+      .select('report_markdown, created_at, updated_at')
+      .single();
 
     if (saveError) {
       return NextResponse.json({ error: saveError.message }, { status: 500 });
@@ -106,8 +168,8 @@ export async function POST(
       .eq('id', assessmentId);
 
     return NextResponse.json({
-      ...llmResponse.parsed,
-      reportMarkdown: markdownReport,
+      ...analysis,
+      report: toFrontendReport(savedReport as ReportRow),
     });
   } catch (error: any) {
     console.error('Step 5 API error:', error);
@@ -150,7 +212,7 @@ export async function GET(
       return NextResponse.json({ report: null });
     }
 
-    return NextResponse.json({ report: data });
+    return NextResponse.json({ report: toFrontendReport(data as ReportRow) });
   } catch (error: any) {
     console.error('Step 5 GET API error:', error);
     return NextResponse.json(
@@ -160,7 +222,12 @@ export async function GET(
   }
 }
 
-function generateMarkdownReport(data: any, regulationName: string): string {
+function generateMarkdownReport(
+  data: any,
+  regulationName: string,
+  passedCount: number,
+  failedCount: number
+): string {
   const statusEmoji = {
     compliant: '✅',
     non_compliant: '❌',
@@ -215,6 +282,8 @@ ${r.description}
 ## Compliance Statistics
 
 - **Overall Compliance:** ${data.compliancePercentage}%
+- **Tests Passed:** ${passedCount} / ${passedCount + failedCount}
+- **Tests Failed:** ${failedCount}
 - **Risk Score:** ${data.riskScore}/100
 - **Critical Issues:** ${data.vulnerabilities.filter((v: any) => v.severity === 'critical').length}
 - **High Issues:** ${data.vulnerabilities.filter((v: any) => v.severity === 'high').length}

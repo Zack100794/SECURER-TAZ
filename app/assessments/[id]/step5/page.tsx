@@ -16,6 +16,12 @@ interface TestResult {
   output?: string;
 }
 
+interface GeneratedTestCase {
+  id: string;
+  title: string;
+  description: string;
+}
+
 interface FinalReport {
   markdown_report: string;
   created_at: string;
@@ -28,6 +34,7 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
   const [analyzing, setAnalyzing] = useState(false);
   const [report, setReport] = useState<FinalReport | null>(null);
   const [testResults, setTestResults] = useState<TestResult[]>([]);
+  const [testCases, setTestCases] = useState<GeneratedTestCase[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,7 +49,22 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
 
       if (!data.error && data.report) {
         setReport(data.report);
+        return;
       }
+
+      // No report yet: start with one result row per Step 4 test case
+      const tcResponse = await fetch(`/api/assessments/${id}/step4`);
+      const tcData = await tcResponse.json();
+      const cases: GeneratedTestCase[] = tcData.test_cases || [];
+      setTestCases(cases);
+      setTestResults(
+        cases.map((tc) => ({
+          test_case_id: tc.id,
+          status: 'passed' as const,
+          execution_time_ms: 0,
+          output: '',
+        }))
+      );
     } catch (err: any) {
       console.error(err);
     } finally {
@@ -54,7 +76,7 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
     setTestResults([
       ...testResults,
       {
-        test_case_id: '',
+        test_case_id: testCases[0]?.id ?? '',
         status: 'passed',
         execution_time_ms: 0,
         output: '',
@@ -80,7 +102,7 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
 
     const incomplete = testResults.some((r) => !r.test_case_id);
     if (incomplete) {
-      setError('Please fill in all test case IDs');
+      setError('Please select a test case for every result');
       return;
     }
 
@@ -140,7 +162,7 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
         <div className="mb-6">
           <h1 className="text-3xl font-bold text-gray-900">Step 5: Vulnerability Analysis</h1>
           <p className="text-gray-700 font-medium mt-2">
-            Upload test results and generate final compliance report
+            Run the Step 4 test cases, record each result below, then generate the final compliance report
           </p>
         </div>
 
@@ -173,15 +195,25 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-medium mb-1">Test Case ID</label>
-                        <input
-                          type="text"
+                        <select
                           value={result.test_case_id}
                           onChange={(e) =>
                             handleResultChange(index, 'test_case_id', e.target.value)
                           }
                           className="w-full px-3 py-2 border rounded"
-                          placeholder="e.g., TC-001"
-                        />
+                        >
+                          <option value="">Select a test case</option>
+                          {testCases.map((tc) => (
+                            <option key={tc.id} value={tc.id}>
+                              {tc.title}
+                            </option>
+                          ))}
+                        </select>
+                        {testCases.find((tc) => tc.id === result.test_case_id) && (
+                          <p className="text-xs text-gray-600 mt-1 whitespace-pre-line">
+                            {testCases.find((tc) => tc.id === result.test_case_id)!.description}
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -204,7 +236,7 @@ export default function Step5Page({ params }: { params: Promise<{ id: string }> 
                           type="number"
                           value={result.execution_time_ms}
                           onChange={(e) =>
-                            handleResultChange(index, 'execution_time_ms', parseInt(e.target.value))
+                            handleResultChange(index, 'execution_time_ms', parseInt(e.target.value) || 0)
                           }
                           className="w-full px-3 py-2 border rounded"
                         />
