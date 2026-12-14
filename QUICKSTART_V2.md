@@ -175,12 +175,9 @@ Cmd/Ctrl + Shift + P → "TypeScript: Restart TS Server"
 - Supported: .py, .js, .ts, .java, .cpp, .c, .cs, .go, .rb, .php
 
 ## Need Help?
-
-1. Check **SETUP.md** for detailed instructions
-2. Review **README.md** for architecture overview
-3. See **DEVELOPMENT_COMPLETE.md** for feature list
-4. Check browser console for errors
-5. Verify Supabase connection in dashboard
+1. Review **README.md** for detailed instructions and workflow
+2. Check the browser console for errors
+3. Verify Supabase connection in the dashboard
 
 ## Production Deployment
 
@@ -191,7 +188,7 @@ vercel --prod
 
 ### Docker
 ```bash
-docker build -t securer .
+docker build -t securer
 docker run -p 3000:3000 --env-file .env.local securer
 ```
 
