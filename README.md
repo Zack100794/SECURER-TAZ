@@ -213,10 +213,6 @@ Choose the provider explicitly in `.env.local`:
 
 Compatible with platforms supporting Next.js 16.
 
-## 🛠️ Development
-
-See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for detailed implementation guidance.
-
 ## 📧 Support
 
 For issues or questions, please open a GitHub issue.
