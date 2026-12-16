@@ -149,6 +149,12 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+### SECURER WORKFLOW DEMO VIDEO
+
+A short end-to-end walkthrough: questionnaire → regulation analysis → requirement extraction → test specifications → generated test cases → compliance report.
+
+https://github.com/user-attachments/assets/e24756cf-92a1-4c1d-baeb-0e62481a67ba
+
 ## 📖 Project Structure
 
 ```
